@@ -35,7 +35,11 @@ function loadGoogleMapsScript(apiKey: string): Promise<void> {
     }
     const script = document.createElement('script')
     script.setAttribute('data-gmaps', '1')
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}&libraries=places&callback=initGoogleMaps&loading=async`
+    // With loading=async, only libraries named here are populated
+    // synchronously on the google.maps namespace. "maps" (Map, Rectangle,
+    // LatLngBounds) must be requested explicitly or `new google.maps.Map(...)`
+    // below throws "google.maps.Map is not a constructor".
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}&libraries=maps,places&callback=initGoogleMaps&loading=async`
     script.async = true
     script.defer = true
     script.onerror = () => {
