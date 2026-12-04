@@ -197,7 +197,7 @@ export function MapBBoxPicker({ value, onChange, apiKey }: MapBBoxPickerProps) {
       }
     })
 
-    const mouseupListener = map.addListener('mouseup', () => {
+    const finishDrawing = () => {
       if (!isDrawing) return
       if (rectangle.current) {
         // Make editable/draggable now that drawing is done
@@ -212,7 +212,20 @@ export function MapBBoxPicker({ value, onChange, apiKey }: MapBBoxPickerProps) {
       // Exit draw mode after completing a box
       drawModeRef.current = false
       setDrawMode(false)
-    })
+    }
+
+    const mouseupListener = map.addListener('mouseup', finishDrawing)
+
+    // Safety net: google.maps.Map's synthetic 'mouseup' only fires when the
+    // release lands on the map's own surface. If it lands on an overlay
+    // (the Pan/Draw toggle, the map-type buttons) or the map's internal
+    // gesture handling swallows it, that listener above never runs and
+    // isDrawing is never reset — every further mousemove then keeps
+    // stretching the box forever with no way to stop it. A plain DOM
+    // listener on the document always sees the real mouseup regardless of
+    // what swallowed the synthetic one.
+    const domMouseupListener = () => finishDrawing()
+    document.addEventListener('mouseup', domMouseupListener)
 
     // Keep drawModeRef in sync with React state
     const syncDrawMode = (active: boolean) => {
@@ -226,6 +239,7 @@ export function MapBBoxPicker({ value, onChange, apiKey }: MapBBoxPickerProps) {
       google.maps.event.removeListener(mousedownListener)
       google.maps.event.removeListener(mousemoveListener)
       google.maps.event.removeListener(mouseupListener)
+      document.removeEventListener('mouseup', domMouseupListener)
     }
   }, [mapsReady, updateBBoxFromRectangle])
 
