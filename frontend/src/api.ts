@@ -60,6 +60,15 @@ export interface RunWithResult {
   result: RunResult | null
 }
 
+// GET /api/runs wraps the rows in pagination metadata rather than
+// returning a bare array.
+interface RunsPage {
+  total: number
+  limit: number
+  offset: number
+  runs: Run[]
+}
+
 export interface Organization {
   id: number
   name: string
@@ -170,7 +179,8 @@ export async function listRuns(options?: {
   const url = `${getApiBaseUrl()}/api/runs${params.toString() ? `?${params}` : ''}`
   const res = await fetch(url)
   if (!res.ok) throw new Error('Failed to load runs')
-  return res.json()
+  const page: RunsPage = await res.json()
+  return page.runs
 }
 
 export async function getRun(runId: number): Promise<RunWithResult> {
