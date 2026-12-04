@@ -15,30 +15,40 @@ declare global {
   }
 }
 
+// The bootstrap `callback` fires once the loader script itself is ready,
+// but that does NOT guarantee the libraries requested via `libraries=`
+// have finished attaching their classes to the google.maps namespace yet
+// -- it's a race, won more often on a warm cache. importLibrary() returns
+// a promise that only resolves once a library is actually ready, so
+// awaiting it (rather than trusting callback timing) is what Google's own
+// migration docs recommend for guaranteed availability.
+function waitForLibraries(): Promise<void> {
+  return Promise.all([
+    google.maps.importLibrary('maps'),
+    google.maps.importLibrary('places'),
+  ]).then(() => {
+    window._googleMapsLoaded = true
+  })
+}
+
 function loadGoogleMapsScript(apiKey: string): Promise<void> {
   if (window._googleMapsLoaded) return Promise.resolve()
   if (!apiKey || apiKey === 'YOUR_GOOGLE_MAPS_API_KEY_HERE') return Promise.resolve()
   return new Promise((resolve, reject) => {
     if (document.querySelector('script[data-gmaps]')) {
       const check = setInterval(() => {
-        if (window.google?.maps) {
-          window._googleMapsLoaded = true
+        if (window.google?.maps?.importLibrary) {
           clearInterval(check)
-          resolve()
+          waitForLibraries().then(resolve).catch(reject)
         }
       }, 100)
       return
     }
     window.initGoogleMaps = () => {
-      window._googleMapsLoaded = true
-      resolve()
+      waitForLibraries().then(resolve).catch(reject)
     }
     const script = document.createElement('script')
     script.setAttribute('data-gmaps', '1')
-    // With loading=async, only libraries named here are populated
-    // synchronously on the google.maps namespace. "maps" (Map, Rectangle,
-    // LatLngBounds) must be requested explicitly or `new google.maps.Map(...)`
-    // below throws "google.maps.Map is not a constructor".
     script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}&libraries=maps,places&callback=initGoogleMaps&loading=async`
     script.async = true
     script.defer = true
