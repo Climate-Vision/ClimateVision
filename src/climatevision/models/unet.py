@@ -191,53 +191,67 @@ class AttentionBlock(nn.Module):
         Args:
             g: Gating signal from coarser scale (N, F_g, H_g, W_g)
             x: Feature map from encoder (N, F_l, H_x, W_x)
-        
+
         Returns:
-            Attention-weighted features
+            Attention-weighted features matching ``x`` shape.
         """
+        if g.shape[2:] != x.shape[2:]:
+            g = F.interpolate(
+                g, size=x.shape[2:], mode="bilinear", align_corners=False
+            )
         g1 = self.W_g(g)
         x1 = self.W_x(x)
         psi = self.relu(g1 + x1)
         psi = self.psi(psi)
-        
+
         return x * psi
 
 
 class AttentionUNet(nn.Module):
     """
     Attention U-Net for improved segmentation
-    
-    Incorporates attention gates to focus on relevant features
-    
+
+    Incorporates attention gates (Oktay et al., 2018) to suppress irrelevant
+    background regions and highlight salient spatial structures in skip
+    connections.
+
     Args:
         n_channels: Number of input channels
         n_classes: Number of output classes
+        bilinear: Use bilinear upsampling instead of transposed convolutions
     """
-    
-    def __init__(self, n_channels: int = 13, n_classes: int = 2):
+
+    def __init__(
+        self,
+        n_channels: int = 13,
+        n_classes: int = 2,
+        bilinear: bool = False,
+    ):
         super().__init__()
         self.n_channels = n_channels
         self.n_classes = n_classes
-        
+        self.bilinear = bilinear
+
         # Encoder
         self.inc = DoubleConv(n_channels, 64)
         self.down1 = Down(64, 128)
         self.down2 = Down(128, 256)
         self.down3 = Down(256, 512)
-        self.down4 = Down(512, 1024)
-        
-        # Attention gates
-        self.att1 = AttentionBlock(F_g=512, F_l=512, F_int=256)
-        self.att2 = AttentionBlock(F_g=256, F_l=256, F_int=128)
-        self.att3 = AttentionBlock(F_g=128, F_l=128, F_int=64)
-        self.att4 = AttentionBlock(F_g=64, F_l=64, F_int=32)
-        
+        factor = 2 if bilinear else 1
+        self.down4 = Down(512, 1024 // factor)
+
+        # Attention gates: F_g matches the coarser gating tensor's channels
+        self.att1 = AttentionBlock(F_g=1024 // factor, F_l=512, F_int=256)
+        self.att2 = AttentionBlock(F_g=512 // factor, F_l=256, F_int=128)
+        self.att3 = AttentionBlock(F_g=256 // factor, F_l=128, F_int=64)
+        self.att4 = AttentionBlock(F_g=128 // factor, F_l=64, F_int=32)
+
         # Decoder
-        self.up1 = Up(1024, 512, bilinear=False)
-        self.up2 = Up(512, 256, bilinear=False)
-        self.up3 = Up(256, 128, bilinear=False)
-        self.up4 = Up(128, 64, bilinear=False)
-        
+        self.up1 = Up(1024, 512 // factor, bilinear=bilinear)
+        self.up2 = Up(512, 256 // factor, bilinear=bilinear)
+        self.up3 = Up(256, 128 // factor, bilinear=bilinear)
+        self.up4 = Up(128, 64, bilinear=bilinear)
+
         # Output
         self.outc = OutConv(64, n_classes)
     
